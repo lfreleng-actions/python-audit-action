@@ -212,7 +212,6 @@ def _real_install(
     return proc, runner_temp / VENV_SUBPATH
 
 
-@pytest.mark.xfail(strict=True, reason="install does not prefer wheels")
 def test_install_prefers_older_wheel_over_newer_sdist(real_install):
     """An older release with a wheel wins over a newer source-only one."""
     proc, venv = real_install
@@ -223,7 +222,6 @@ def test_install_prefers_older_wheel_over_newer_sdist(real_install):
     assert "dep-1.0.dist-info" in installed, sorted(installed)
 
 
-@pytest.mark.xfail(strict=True, reason="installed versions are not logged")
 def test_installed_versions_logged(real_install):
     """The step prints the versions it installed."""
     proc, _ = real_install
@@ -234,7 +232,6 @@ def test_installed_versions_logged(real_install):
     assert "dep==1.0" in lines, proc.stdout
 
 
-@pytest.mark.xfail(strict=True, reason="install does not prefer wheels")
 def test_package_installs_prefer_binary(run_install_step, tmp_path):
     """Wheel and requirements.txt installs pass --prefer-binary."""
     (tmp_path / "requirements.txt").write_text("example==1.0\n")
