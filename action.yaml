@@ -491,15 +491,22 @@ runs:
           -q --upgrade pip setuptools
         echo 'Installing built package(s) and dependencies'
         echo "Wheels to install: ${#wheels[@]}"
+        # --prefer-binary takes the newest release with a matching wheel
+        # over a newer source-only one, which would fail to build on a
+        # runner lacking its C headers; pip still builds from source
+        # when no release has a wheel.
         for wheel in "${wheels[@]}"; do
-          "$venv_python" -m pip install -q "$wheel"
+          "$venv_python" -m pip install -q --prefer-binary "$wheel"
         done
         # Check for requirements.txt in path_prefix if provided
         req_file="${path_prefix:+$path_prefix/}requirements.txt"
         if [ -f "$req_file" ]; then
           echo "Installing dependencies from: $req_file"
-          "$venv_python" -m pip install -q -r "$req_file"
+          "$venv_python" -m pip install -q --prefer-binary -r "$req_file"
         fi
+        echo 'Installed packages:'
+        "$venv_python" -m pip list --disable-pip-version-check \
+          --format=freeze
         echo "venv=${venv}" >> "$GITHUB_OUTPUT"
 
     - name: 'Resolve vulnerability allow-list'

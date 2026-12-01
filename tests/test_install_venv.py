@@ -17,8 +17,15 @@ audit steps are read out of ``action.yaml``.
 
 from __future__ import annotations
 
+import io
+import os
+import subprocess
+import sys
+import tarfile
+import zipfile
 from pathlib import Path
 
+import pytest
 import yaml
 
 from conftest import REPO_ROOT, install_step
@@ -109,3 +116,130 @@ def test_audit_steps_use_the_install_venv():
     expected = f"${{{{ steps.{step_id}.outputs.venv }}}}"
     for step in audits:
         assert step["with"].get("virtual-environment") == expected, step
+
+
+def _wheel(dest: Path, name: str, version: str, requires: str = "") -> Path:
+    """Write a minimal, empty wheel that pip will install offline."""
+    dist_info = f"{name}-{version}.dist-info"
+    metadata = f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n"
+    if requires:
+        metadata += f"Requires-Dist: {requires}\n"
+    files = {
+        f"{dist_info}/METADATA": metadata,
+        f"{dist_info}/WHEEL": (
+            "Wheel-Version: 1.0\nGenerator: test\n"
+            "Root-Is-Purelib: true\nTag: py3-none-any\n"
+        ),
+    }
+    path = dest / f"{name}-{version}-py3-none-any.whl"
+    with zipfile.ZipFile(path, "w") as whl:
+        for arcname, text in files.items():
+            whl.writestr(arcname, text)
+        record = "".join(f"{a},,\n" for a in files) + f"{dist_info}/RECORD,,\n"
+        whl.writestr(f"{dist_info}/RECORD", record)
+    return path
+
+
+def _unbuildable_sdist(dest: Path, name: str, version: str) -> None:
+    """Write an sdist whose build fails, like lxml without its headers."""
+    base = f"{name}-{version}"
+    files = {
+        f"{base}/PKG-INFO": (
+            f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n"
+        ),
+        f"{base}/pyproject.toml": (
+            '[build-system]\nrequires = ["no-such-build-backend"]\n'
+            'build-backend = "no_such_build_backend"\n'
+        ),
+    }
+    with tarfile.open(dest / f"{base}.tar.gz", "w:gz") as sdist:
+        for arcname, text in files.items():
+            data = text.encode()
+            info = tarfile.TarInfo(arcname)
+            info.size = len(data)
+            sdist.addfile(info, io.BytesIO(data))
+
+
+@pytest.fixture(name="real_install", scope="module")
+def _real_install(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> tuple[subprocess.CompletedProcess[str], Path]:
+    """Run the install step with real pip against a local index.
+
+    The audited wheel depends on ``dep``, whose newest release is an
+    sdist that cannot build while an older release has a wheel. pip
+    reads only the local directory, so the result never depends on
+    PyPI. An empty setuptools wheel stands in for the real one, so the
+    step's pip/setuptools upgrade has something to install offline.
+    """
+    tmp_path = tmp_path_factory.mktemp("real-install")
+    index = tmp_path / "index"
+    index.mkdir()
+    _wheel(index, "setuptools", "0.0.1")
+    _wheel(index, "dep", "1.0")
+    _unbuildable_sdist(index, "dep", "2.0")
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    _wheel(dist, "app", "1.0", requires="dep")
+    runner_temp = tmp_path / "runner-temp"
+    runner_temp.mkdir()
+    script = tmp_path / "install-step.sh"
+    script.write_text(install_step()["run"])
+
+    env = dict(os.environ)
+    env.pop("VIRTUAL_ENV", None)
+    env["PATH"] = f"{Path(sys.executable).parent}{os.pathsep}{env['PATH']}"
+    env.update(
+        {
+            "PIP_NO_INDEX": "1",
+            "PIP_FIND_LINKS": str(index),
+            "PIP_NO_CACHE_DIR": "1",
+            "PIP_DISABLE_PIP_VERSION_CHECK": "1",
+            "RUNNER_TEMP": str(runner_temp),
+            "INPUT_PATH_PREFIX": "",
+            "INPUT_ARTEFACT_PATH": str(dist),
+            "GITHUB_OUTPUT": str(tmp_path / "github_output"),
+        }
+    )
+    proc = subprocess.run(
+        ["bash", str(script)],
+        capture_output=True,
+        text=True,
+        env=env,
+        cwd=tmp_path,
+        check=False,
+    )
+    return proc, runner_temp / VENV_SUBPATH
+
+
+def test_install_prefers_older_wheel_over_newer_sdist(real_install):
+    """An older release with a wheel wins over a newer source-only one."""
+    proc, venv = real_install
+
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    installed = {p.name for p in venv.glob("lib*/python*/site-packages/*")}
+    installed |= {p.name for p in venv.glob("Lib/site-packages/*")}
+    assert "dep-1.0.dist-info" in installed, sorted(installed)
+
+
+def test_installed_versions_logged(real_install):
+    """The step prints the versions it installed."""
+    proc, _ = real_install
+
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    lines = proc.stdout.splitlines()
+    assert "app==1.0" in lines, proc.stdout
+    assert "dep==1.0" in lines, proc.stdout
+
+
+def test_package_installs_prefer_binary(run_install_step, tmp_path):
+    """Wheel and requirements.txt installs pass --prefer-binary."""
+    (tmp_path / "requirements.txt").write_text("example==1.0\n")
+
+    proc, log = run_install_step(_wheel_dir(tmp_path))
+
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    installs = [a for _, a in _invocations(log) if "install" in a]
+    packages = [a for a in installs if "setuptools" not in a]
+    assert len(packages) == 2, installs
+    assert all("--prefer-binary" in a for a in packages), packages

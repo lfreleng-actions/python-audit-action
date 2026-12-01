@@ -41,7 +41,12 @@ Before the audit shown above, a Python build job has run (not shown).
 The action installs the downloaded wheels, and any `requirements.txt` in
 `path_prefix`, into a virtual environment of its own under
 `$RUNNER_TEMP/python-audit-action/venv`, and runs `pip-audit` from
-that environment. What `pip-audit` audits depends on `path_prefix`:
+that environment. It installs with `pip install --prefer-binary`, so a
+dependency whose newest release has no wheel for the Python version
+under audit resolves to its newest release with one, rather than a
+source build that fails on a runner without the C headers it needs;
+the step then logs the versions installed at this stage.
+What `pip-audit` audits depends on `path_prefix`:
 
 - With `path_prefix` empty, it audits the installed environment: the
   downloaded wheels, their dependencies and any `requirements.txt`.
