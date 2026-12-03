@@ -245,6 +245,16 @@ def test_every_attempt_bounded_by_max_time(run_fetch):
     assert all(0 < t <= 15 for t in result.max_times), result.max_times
 
 
+def test_every_attempt_requires_tls_1_3(run_fetch, tmp_path):
+    """Each attempt asks curl for TLS 1.3, never the 1.2 floor."""
+    result = run_fetch([Attempt(code="503"), Attempt(body=GOOD_BODY)])
+    assert result.proc.returncode == 0, _log(result)
+    for n in range(1, result.attempts + 1):
+        args = (tmp_path / "stub" / f"{n}.args").read_text().splitlines()
+        assert "--tlsv1.3" in args, args
+        assert "--tlsv1.2" not in args, args
+
+
 def test_attempt_time_shrinks_to_remaining_budget(run_fetch):
     """An attempt late in the 90s bound gets only the time left.
 

@@ -655,14 +655,16 @@ runs:
           transient_curl_rc=" 6 7 28 35 52 55 56 "
           max_attempts=$(( ${#retry_delays[@]} + 1 ))
 
-          # HTTPS-only, 1 MiB size ceiling, follow redirects. We
-          # deliberately omit --fail and capture the HTTP status
-          # separately so that a genuine "file absent" (404) can be
-          # told apart from other failures. Only a 404 at the default
-          # URL is a soft miss; every other non-200 outcome fails the
-          # step, after retries where it is transient. Each attempt
-          # writes to a fresh file, so a partial body from a failed
-          # attempt is never parsed.
+          # HTTPS-only, 1 MiB size ceiling, follow redirects. The
+          # fetch requires TLS 1.3, so the server, and any host a
+          # redirect leads to, must support it. We deliberately
+          # omit --fail and capture the HTTP status separately so
+          # that a genuine "file absent" (404) can be told apart
+          # from other failures. Only a 404 at the default URL is a
+          # soft miss; every other non-200 outcome fails the step,
+          # after retries where it is transient. Each attempt writes
+          # to a fresh file, so a partial body from a failed attempt
+          # is never parsed.
           tmpdir=$(mktemp -d)
           trap 'rm -rf "$tmpdir"' EXIT
           start=$SECONDS
@@ -678,7 +680,7 @@ runs:
               max_time=$(( remaining > 1 ? remaining : 1 ))
             fi
             set +e
-            http_code=$(curl --proto '=https' --tlsv1.2 \
+            http_code=$(curl --proto '=https' --tlsv1.3 \
               -sSL --max-time "$max_time" --max-filesize 1048576 \
               -H 'User-Agent: lfreleng-actions/python-audit-action' \
               -H 'Accept: text/plain, */*;q=0.5' \
