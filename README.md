@@ -198,6 +198,11 @@ number of attempts the action made. The action never retries a 404,
 which follows the rule above, nor any other 4xx status or a file
 over 1 MiB; those last two fail at once.
 
+The fetch requires TLS 1.3, so the server behind `allow_list_url`
+must support it. A server limited to TLS 1.2 fails the TLS
+handshake, which the action retries as above before failing the
+step.
+
 ```yaml
       - name: "Audit project dependencies"
         uses: lfreleng-actions/python-audit-action@main
