@@ -44,7 +44,7 @@ jobs:
       - name: "Build Python Project"
         id: build
         # yamllint disable-line rule:line-length
-        uses: lfreleng-actions/python-build-action@05eb59a05bf55096f2626f45220d3dc947c0a263 # v2.1.7
+        uses: lfreleng-actions/python-build-action@3225e9a582af8d11db6e5053c5c725f681319f70 # v2.2.1
         with:
           path_prefix: "test-python-project/"
           tox_build: false
@@ -180,7 +180,7 @@ jobs:
       # Rebuild sample Python project
       - name: "Rebuild Python Project"
         # yamllint disable-line rule:line-length
-        uses: lfreleng-actions/python-build-action@05eb59a05bf55096f2626f45220d3dc947c0a263 # v2.1.7
+        uses: lfreleng-actions/python-build-action@3225e9a582af8d11db6e5053c5c725f681319f70 # v2.2.1
         with:
           path_prefix: "test-python-project/"
           tox_build: false
@@ -263,7 +263,7 @@ jobs:
       - name: "Build Python project with custom artefact name"
         id: build-custom
         # yamllint disable-line rule:line-length
-        uses: lfreleng-actions/python-build-action@05eb59a05bf55096f2626f45220d3dc947c0a263 # v2.1.7
+        uses: lfreleng-actions/python-build-action@3225e9a582af8d11db6e5053c5c725f681319f70 # v2.2.1
         with:
           path_prefix: "test-python-project/"
           artefact_name: "test-python-project-x64"
@@ -330,7 +330,7 @@ jobs:
       - name: "Build Python project"
         id: build-python
         # yamllint disable-line rule:line-length
-        uses: lfreleng-actions/python-build-action@05eb59a05bf55096f2626f45220d3dc947c0a263 # v2.1.7
+        uses: lfreleng-actions/python-build-action@3225e9a582af8d11db6e5053c5c725f681319f70 # v2.2.1
         with:
           path_prefix: "test-python-project/"
           artefact_name: "lfreleng-test-python-project-type"
