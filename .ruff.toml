@@ -1,39 +1,30 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 The Linux Foundation
 
-# Pin the ruff rule set explicitly.
+# Ruff configuration for repositories created from this template.
 #
-# Without a `select`, ruff applies its *default* rule set, and that
-# default is not stable across releases:
+# The `select` list is pinned deliberately.  Without it ruff applies its
+# *default* rule set, and that default is not stable across releases:
 #
 #     ruff 0.15.22 ->  59 rules across  2 categories (E, F)
 #     ruff 0.16.0  -> 413 rules across 38 categories
 #
-# A routine pre-commit autoupdate crossing that boundary changed which
-# rules run and broke repositories across this organisation, on code
-# nobody had touched.
+# A routine pre-commit autoupdate therefore changed which rules run and
+# broke fifteen repositories in this organisation simultaneously, on code
+# that had not been touched.
 #
-# The selection below is deliberately narrow: when it was pinned, it
-# was the widest set this repository satisfied, so pinning changed no
-# behaviour.  It is a subset of the organisation superset
-# ("E", "W", "F", "I", "B", "C4", "UP"), short by "I" and "B".  The
-# code that broke those two has since moved to
-# harden-runner-block-action, so adopting them now changes only this
-# file, and belongs in its own reviewed change rather than riding along
-# with a version bump.
+# Selecting these categories switches every other rule off.  That is the
+# point: adopting more becomes a deliberate, reviewed edit to this file
+# rather than a side effect of a version bump.
 #
-# Note that this pins the rule set at CATEGORY level, not rule level.
-# Ruff selectors are prefixes, so a future release adding new E* or F*
-# rules would enable them here automatically.  Pinning every rule code
-# individually would be exhaustive and unmaintainable; the aim is to
-# bound the blast radius, reducing "413 rules across 38 categories"
-# back to five, not to freeze the set outright.
-#
-# `line-length` and `target-version` are intentionally left unset so
-# ruff's own defaults continue to apply unchanged.
+# `line-length` and `target-version` are intentionally left unset so that
+# ruff's own defaults -- and its inference from `requires-python` where a
+# `pyproject.toml` exists -- continue to apply unchanged.
 
 [lint]
-select = ["E", "W", "F", "C4", "UP"]
+# The de facto standard across this organisation: present as a superset in
+# 13 of the 16 repositories that already pin their rules.
+select = ["E", "W", "F", "I", "B", "C4", "UP"]
 
 ignore = [
   "E501", # line-too-long: the formatter owns line length
@@ -42,12 +33,10 @@ ignore = [
 
 [lint.per-file-ignores]
 # Test suites legitimately break rules that matter in library code.
+# Listed even though some are not currently selected, so that widening
+# `select` later does not immediately flag every test module.
 #
-# None of these codes is reachable under the current `select`.  They are
-# listed anyway so that a later widening, to "S", "ARG" or "PL", does not
-# immediately flag every test module.  PLR0917 is the concrete case
-# already seen elsewhere in this organisation: tests stacking @patch
-# decorators cannot satisfy it, because unittest.mock injects its mocks
-# positionally, so a keyword-only signature is impossible rather than
-# merely inconvenient.
+# PLR0917 in particular cannot be satisfied in tests that stack
+# `@patch` decorators: unittest.mock injects its mocks positionally, so a
+# keyword-only signature is impossible, not merely inconvenient.
 "tests/**/*.py" = ["S101", "ARG", "PLR0913", "PLR0917", "PLR2004"]

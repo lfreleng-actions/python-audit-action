@@ -27,7 +27,6 @@ from pathlib import Path
 
 import pytest
 import yaml
-
 from conftest import REPO_ROOT, install_step
 
 AUDIT_ACTION = "pypa/gh-action-pip-audit@"
