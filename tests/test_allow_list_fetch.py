@@ -15,7 +15,7 @@ from __future__ import annotations
 import os
 import subprocess
 from pathlib import Path
-from typing import NamedTuple
+from typing import NamedTuple, Protocol
 
 import pytest
 import yaml
@@ -100,6 +100,15 @@ class Result(NamedTuple):
     max_times: list[int]
 
 
+class FetchRunner(Protocol):
+    def __call__(
+        self,
+        attempts: list[Attempt],
+        url: str = "",
+        skips: tuple[int, ...] = (),
+    ) -> Result: ...
+
+
 def _fetch_script() -> str:
     action = yaml.safe_load((REPO_ROOT / "action.yaml").read_text())
     for step in action["runs"]["steps"]:
@@ -113,7 +122,7 @@ def _max_time(args: list[str]) -> int:
 
 
 @pytest.fixture(name="run_fetch")
-def _run_fetch(tmp_path: Path):
+def _run_fetch(tmp_path: Path) -> FetchRunner:
     """Return a runner for the fetch step against scripted attempts."""
 
     def run(
@@ -190,7 +199,7 @@ def _warnings(result: Result) -> list[str]:
     return [line for line in result.proc.stdout.splitlines() if "::warning::" in line]
 
 
-def test_503_then_200_succeeds_with_one_warning(run_fetch):
+def test_503_then_200_succeeds_with_one_warning(run_fetch: FetchRunner):
     """A single 503 blip is retried and the list still loads."""
     result = run_fetch(
         [Attempt(code="503", body="Service Unavailable"), Attempt(body=GOOD_BODY)]
@@ -207,7 +216,7 @@ def test_503_then_200_succeeds_with_one_warning(run_fetch):
     assert result.outputs["source"] == "default-url"
 
 
-def test_connection_errors_then_200_succeeds(run_fetch):
+def test_connection_errors_then_200_succeeds(run_fetch: FetchRunner):
     """Connection refused (7) then timeout (28) are both retried."""
     result = run_fetch(
         [
@@ -225,7 +234,7 @@ def test_connection_errors_then_200_succeeds(run_fetch):
     assert result.outputs["ids"] == "CVE-2024-0001"
 
 
-def test_persistent_503_fails_after_full_schedule(run_fetch):
+def test_persistent_503_fails_after_full_schedule(run_fetch: FetchRunner):
     """An outage outlasting the schedule fails and counts the attempts."""
     result = run_fetch([Attempt(code="503", body="Service Unavailable")] * 5)
     assert result.proc.returncode != 0, _log(result)
@@ -238,14 +247,14 @@ def test_persistent_503_fails_after_full_schedule(run_fetch):
     assert "5 attempts" in errors[0], errors
 
 
-def test_every_attempt_bounded_by_max_time(run_fetch):
+def test_every_attempt_bounded_by_max_time(run_fetch: FetchRunner):
     """Each attempt keeps a per-attempt --max-time of at most 15s."""
     result = run_fetch([Attempt(code="503")] * 5)
     assert result.max_times, _log(result)
     assert all(0 < t <= 15 for t in result.max_times), result.max_times
 
 
-def test_every_attempt_requires_tls_1_3(run_fetch, tmp_path):
+def test_every_attempt_requires_tls_1_3(run_fetch: FetchRunner, tmp_path: Path):
     """Each attempt asks curl for TLS 1.3, never the 1.2 floor."""
     result = run_fetch([Attempt(code="503"), Attempt(body=GOOD_BODY)])
     assert result.proc.returncode == 0, _log(result)
@@ -255,7 +264,7 @@ def test_every_attempt_requires_tls_1_3(run_fetch, tmp_path):
         assert "--tlsv1.2" not in args, args
 
 
-def test_attempt_time_shrinks_to_remaining_budget(run_fetch):
+def test_attempt_time_shrinks_to_remaining_budget(run_fetch: FetchRunner):
     """An attempt late in the 90s bound gets only the time left.
 
     The clock jumps 78s at the first sleep, so the second attempt
@@ -267,7 +276,7 @@ def test_attempt_time_shrinks_to_remaining_budget(run_fetch):
     assert 9 <= result.max_times[1] <= 10, result.max_times
 
 
-def test_retry_refused_when_delay_exhausts_budget(run_fetch):
+def test_retry_refused_when_delay_exhausts_budget(run_fetch: FetchRunner):
     """No retry starts whose delay would end past the 90s bound.
 
     The clock reads 86s after the first sleep, so the second retry's
@@ -283,7 +292,7 @@ def test_retry_refused_when_delay_exhausts_budget(run_fetch):
     assert "2 attempts" in errors[0], errors
 
 
-def test_default_url_404_is_soft_miss_without_retry(run_fetch):
+def test_default_url_404_is_soft_miss_without_retry(run_fetch: FetchRunner):
     """No central list published: proceed on the first attempt."""
     result = run_fetch([Attempt(code="404", body="Not Found")])
     assert result.proc.returncode == 0, _log(result)
@@ -293,7 +302,7 @@ def test_default_url_404_is_soft_miss_without_retry(run_fetch):
     assert result.outputs["ids"] == ""
 
 
-def test_explicit_url_404_fails_without_retry(run_fetch):
+def test_explicit_url_404_fails_without_retry(run_fetch: FetchRunner):
     """A caller-supplied URL that is missing is a hard failure."""
     result = run_fetch([Attempt(code="404", body="Not Found")], url=EXPLICIT_URL)
     assert result.proc.returncode != 0, _log(result)
@@ -309,7 +318,7 @@ def test_explicit_url_404_fails_without_retry(run_fetch):
         pytest.param(Attempt(rc=63, code="200", body="CVE-"), id="max-filesize"),
     ],
 )
-def test_permanent_errors_fail_without_retry(run_fetch, attempt):
+def test_permanent_errors_fail_without_retry(run_fetch: FetchRunner, attempt: Attempt):
     """Other 4xx statuses and an oversized list fail at once."""
     result = run_fetch([attempt])
     assert result.proc.returncode != 0, _log(result)
@@ -330,7 +339,9 @@ def test_permanent_errors_fail_without_retry(run_fetch, attempt):
     ],
     ids=["honoured", "capped", "no-space", "leading-zeros", "large", "overflow"],
 )
-def test_retry_after_is_honoured_and_capped(run_fetch, retry_after, header, expected):
+def test_retry_after_is_honoured_and_capped(
+    run_fetch: FetchRunner, retry_after: str, header: str, expected: int
+):
     """A 429 waits for the server's Retry-After, up to the cap."""
     result = run_fetch(
         [
@@ -342,7 +353,7 @@ def test_retry_after_is_honoured_and_capped(run_fetch, retry_after, header, expe
     assert result.sleeps == [expected]
 
 
-def test_partial_body_never_reaches_parser(run_fetch):
+def test_partial_body_never_reaches_parser(run_fetch: FetchRunner):
     """A failed attempt's body is discarded, not parsed.
 
     The first attempt dies mid-transfer (curl exit 56) after writing a

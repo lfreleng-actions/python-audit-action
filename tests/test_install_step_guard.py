@@ -19,8 +19,14 @@ drift from the implementation they cover.
 
 from __future__ import annotations
 
+from pathlib import Path
 
-def test_empty_directory_rejected_by_guard(run_install_step, tmp_path):
+from conftest import InstallStepRunner
+
+
+def test_empty_directory_rejected_by_guard(
+    run_install_step: InstallStepRunner, tmp_path: Path
+):
     """An empty artefact directory fails, and fails before pip runs."""
     empty = tmp_path / "dist"
     empty.mkdir()
@@ -35,7 +41,9 @@ def test_empty_directory_rejected_by_guard(run_install_step, tmp_path):
     assert "*.whl" not in invocations, invocations
 
 
-def test_missing_directory_rejected_by_guard(run_install_step, tmp_path):
+def test_missing_directory_rejected_by_guard(
+    run_install_step: InstallStepRunner, tmp_path: Path
+):
     """A directory that does not exist fails the same way."""
     proc, invocations = run_install_step(tmp_path / "absent")
 
@@ -44,7 +52,9 @@ def test_missing_directory_rejected_by_guard(run_install_step, tmp_path):
     assert "*.whl" not in invocations, invocations
 
 
-def test_wheels_in_subdirectories_are_not_found(run_install_step, tmp_path):
+def test_wheels_in_subdirectories_are_not_found(
+    run_install_step: InstallStepRunner, tmp_path: Path
+):
     """Wheels one level down do not count, reproducing the regression.
 
     This is the shape the artefact-name defect produced: download-artifact
@@ -62,7 +72,9 @@ def test_wheels_in_subdirectories_are_not_found(run_install_step, tmp_path):
     assert "*.whl" not in invocations, invocations
 
 
-def test_each_wheel_is_installed_as_one_argument(run_install_step, tmp_path):
+def test_each_wheel_is_installed_as_one_argument(
+    run_install_step: InstallStepRunner, tmp_path: Path
+):
     """Every wheel installs, including a filename containing a space.
 
     The previous loop held this property too: pathname expansion runs

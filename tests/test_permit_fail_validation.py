@@ -21,23 +21,27 @@ from __future__ import annotations
 
 import os
 import subprocess
-from pathlib import Path
 
 import pytest
-import yaml
+from conftest import (
+    ActionDefinition,
+    ActionStep,
+    action_definition,
+    step_condition,
+    step_script,
+)
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
 VALIDATE_STEP = "Validate permit_fail input"
 AUDIT_STEP = "Auditing with: pypa/gh-action-pip-audit"
 AUDIT_OUTCOME = "audit_outcome"
 
 
-def _action() -> dict:
+def _action() -> ActionDefinition:
     """Return the parsed action.yaml."""
-    return yaml.safe_load((REPO_ROOT / "action.yaml").read_text())
+    return action_definition()
 
 
-def _steps() -> list[dict]:
+def _steps() -> list[ActionStep]:
     """Return the composite action's steps, read from action.yaml."""
     return _action()["runs"]["steps"]
 
@@ -49,7 +53,7 @@ def _audit_step_ids() -> list[str | None]:
 
 def _run_validation(value: str) -> subprocess.CompletedProcess[str]:
     """Run the validation step's script with PERMIT_FAIL set to value."""
-    script = next(s["run"] for s in _steps() if s.get("name") == VALIDATE_STEP)
+    script = next(step_script(s) for s in _steps() if s.get("name") == VALIDATE_STEP)
     env = dict(os.environ)
     env["PERMIT_FAIL"] = value
     return subprocess.run(
@@ -62,7 +66,7 @@ def _run_validation(value: str) -> subprocess.CompletedProcess[str]:
 
 
 @pytest.mark.parametrize("value", ["true", "false", "TRUE", "False", "tRuE"])
-def test_recognised_values_pass(value):
+def test_recognised_values_pass(value: str):
     """Values the audit-step expressions recognise are accepted."""
     proc = _run_validation(value)
     assert proc.returncode == 0, proc.stdout + proc.stderr
@@ -73,7 +77,7 @@ def test_recognised_values_pass(value):
     "value",
     ["", "yes", "no", "0", "1", "on", " true", "true ", "true\n", "falsey"],
 )
-def test_unrecognised_values_fail(value):
+def test_unrecognised_values_fail(value: str):
     """Anything the expressions would not match is rejected."""
     proc = _run_validation(value)
     assert proc.returncode != 0, f"accepted permit_fail={value!r}"
@@ -98,7 +102,7 @@ def test_audit_gates_are_complementary():
     Defence in depth: should validation ever be bypassed, a value
     other than 'true' still runs the strict audit.
     """
-    gates = sorted(s["if"] for s in _steps() if s.get("name") == AUDIT_STEP)
+    gates = sorted(step_condition(s) for s in _steps() if s.get("name") == AUDIT_STEP)
     assert gates == [
         "${{ inputs.permit_fail != 'true' }}",
         "${{ inputs.permit_fail == 'true' }}",

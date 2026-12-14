@@ -26,11 +26,11 @@ tests cannot drift from the implementation they cover.
 from __future__ import annotations
 
 import re
-from pathlib import Path
+from collections.abc import Callable
 
 import yaml
+from conftest import ActionStep, action_definition
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
 INSTALL_STEP = "Install build products/dependencies"
 CONFIG_STEP_ID = "config_resolve"
 TOKEN_REF = "inputs.token"
@@ -39,20 +39,19 @@ RESOLVER_USES = re.compile(
 )
 
 
-def _steps() -> list[dict]:
+def _steps() -> list[ActionStep]:
     """Return the composite action's steps, read from action.yaml."""
-    action = yaml.safe_load((REPO_ROOT / "action.yaml").read_text())
-    return action["runs"]["steps"]
+    return action_definition()["runs"]["steps"]
 
 
-def _index(predicate) -> int:
+def _index(predicate: Callable[[ActionStep], bool]) -> int:
     """Return the index of the single step matching predicate."""
     matches = [i for i, s in enumerate(_steps()) if predicate(s)]
     assert len(matches) == 1, f"expected one matching step, got {matches}"
     return matches[0]
 
 
-def _config_step() -> dict:
+def _config_step() -> ActionStep:
     return _steps()[_index(lambda s: s.get("id") == CONFIG_STEP_ID)]
 
 

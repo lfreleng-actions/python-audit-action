@@ -24,9 +24,16 @@ import re
 import subprocess
 from pathlib import Path
 
-import yaml
+import pytest
+from conftest import (
+    ActionStep,
+    action_definition,
+    step_env,
+    step_inputs,
+    step_script,
+    step_uses,
+)
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
 DOWNLOAD_ACTION = "actions/download-artifact@"
 REPORT_STEP = "Report artefact download failure"
 MAX_ATTEMPTS = 5
@@ -35,10 +42,9 @@ NAME_EXPR = "${{ inputs.artefact_name || steps.naming.outputs.project_name }}"
 STATUS_FUNCTION = re.compile(r"\b(always|failure|cancelled)\s*\(")
 
 
-def _steps() -> list[dict]:
+def _steps() -> list[ActionStep]:
     """Return the composite action's steps, read from action.yaml."""
-    action = yaml.safe_load((REPO_ROOT / "action.yaml").read_text())
-    return action["runs"]["steps"]
+    return action_definition()["runs"]["steps"]
 
 
 def _download_indices() -> list[int]:
@@ -56,7 +62,7 @@ def _after_failure_of(attempt: int) -> str:
 
 
 def _run_script(
-    step: dict, tmp_path: Path
+    step: ActionStep, tmp_path: Path
 ) -> tuple[subprocess.CompletedProcess[str], str]:
     """Run a step's script with its env and a stub sleep that logs."""
     stub_dir = tmp_path / "stub"
@@ -67,18 +73,37 @@ def _run_script(
     stub.write_text('#!/usr/bin/env bash\nprintf "%s\\n" "$@" >> "$SLEEP_LOG"\n')
     stub.chmod(0o755)
     env = dict(os.environ)
-    env.update({k: str(v) for k, v in step.get("env", {}).items()})
+    env.update({key: str(value) for key, value in step.get("env", {}).items()})
     env["ARTEFACT_NAME"] = "my-artefact"
     env["SLEEP_LOG"] = str(log)
     env["PATH"] = f"{stub_dir}{os.pathsep}{env['PATH']}"
     proc = subprocess.run(
-        ["bash", "-c", step["run"]],
+        ["bash", "-c", step_script(step)],
         capture_output=True,
         text=True,
         env=env,
         check=False,
     )
     return proc, log.read_text()
+
+
+def test_run_script_converts_numeric_environment_values(tmp_path: Path):
+    """YAML numeric scalars must be strings in the subprocess environment."""
+    step: ActionStep = {"run": 'printf "%s" "$DELAY"', "env": {"DELAY": 2}}
+    proc, _ = _run_script(step, tmp_path)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert proc.stdout == "2"
+
+
+def test_run_script_keeps_inherited_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Steps without an env block inherit the runner's environment."""
+    monkeypatch.setenv("INHERITED_VALUE", "from-parent")
+    step: ActionStep = {"run": 'printf "%s" "$INHERITED_VALUE"'}
+    proc, _ = _run_script(step, tmp_path)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert proc.stdout == "from-parent"
 
 
 def test_download_has_fixed_number_of_attempts():
@@ -89,10 +114,12 @@ def test_download_has_fixed_number_of_attempts():
     assert [s.get("id") for s in attempts] == [
         f"download_{n}" for n in range(1, MAX_ATTEMPTS + 1)
     ]
-    assert len({s["uses"] for s in attempts}) == 1
+    assert len({step_uses(s) for s in attempts}) == 1
     for step in attempts:
-        assert " ".join(step["with"]["name"].split()) == NAME_EXPR
-        assert step["with"]["path"] == "${{ inputs.artefact_path }}"
+        name = step_inputs(step)["name"]
+        assert isinstance(name, str), name
+        assert " ".join(name.split()) == NAME_EXPR
+        assert step_inputs(step)["path"] == "${{ inputs.artefact_path }}"
 
 
 def test_first_attempt_runs_unconditionally():
@@ -117,18 +144,18 @@ def test_only_the_last_attempt_fails_the_action():
     assert "continue-on-error" not in steps[indices[-1]], steps[indices[-1]]
 
 
-def test_a_wait_lies_between_attempts(tmp_path):
+def test_a_wait_lies_between_attempts(tmp_path: Path):
     """One wait step between each pair of attempts, gated and sleeping."""
     steps = _steps()
     indices = _download_indices()
-    slept = []
+    slept: list[int] = []
     for n, (before, after) in enumerate(itertools.pairwise(indices), start=1):
         between = steps[before + 1 : after]
         assert len(between) == 1, between
         wait = between[0]
         assert wait.get("if") == _after_failure_of(n), wait
         assert "continue-on-error" not in wait, wait
-        assert wait["env"]["ARTEFACT_NAME"] == NAME_EXPR
+        assert step_env(wait)["ARTEFACT_NAME"] == NAME_EXPR
         run_dir = tmp_path / str(n)
         run_dir.mkdir()
         proc, log = _run_script(wait, run_dir)
@@ -139,7 +166,7 @@ def test_a_wait_lies_between_attempts(tmp_path):
     assert slept == DELAYS, slept
 
 
-def test_final_failure_names_artefact_and_attempts(tmp_path):
+def test_final_failure_names_artefact_and_attempts(tmp_path: Path):
     """After the last miss, the action says what and how often it tried."""
     steps = _steps()
     report_index = _download_indices()[-1] + 1
@@ -148,7 +175,7 @@ def test_final_failure_names_artefact_and_attempts(tmp_path):
     assert report.get("if") == (
         f"${{{{ failure() && steps.download_{MAX_ATTEMPTS}.outcome == 'failure' }}}}"
     ), report
-    assert report["env"]["ARTEFACT_NAME"] == NAME_EXPR
+    assert step_env(report)["ARTEFACT_NAME"] == NAME_EXPR
     proc, _ = _run_script(report, tmp_path)
     assert proc.returncode != 0, proc.stdout
     assert (
