@@ -18,6 +18,7 @@ once every attempt has failed.
 
 from __future__ import annotations
 
+import itertools
 import os
 import re
 import subprocess
@@ -121,7 +122,7 @@ def test_a_wait_lies_between_attempts(tmp_path):
     steps = _steps()
     indices = _download_indices()
     slept = []
-    for n, (before, after) in enumerate(zip(indices, indices[1:]), start=1):
+    for n, (before, after) in enumerate(itertools.pairwise(indices), start=1):
         between = steps[before + 1 : after]
         assert len(between) == 1, between
         wait = between[0]
