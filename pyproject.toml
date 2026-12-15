@@ -27,7 +27,7 @@ dev = [
 [tool.basedpyright]
 pythonVersion = "3.11"
 pythonPlatform = "All"
-typeCheckingMode = "standard"
+typeCheckingMode = "strict"
 # Matches the directories the pre-commit hook passes, so a bare
 # basedpyright run or an editor's language server analyses the same set.
 include = ["tests"]

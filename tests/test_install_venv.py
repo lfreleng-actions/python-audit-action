@@ -27,7 +27,12 @@ from pathlib import Path
 
 import pytest
 import yaml
-from conftest import REPO_ROOT, install_step
+from conftest import (
+    REPO_ROOT,
+    InstallStepRunner,
+    install_step,
+    step_script,
+)
 
 AUDIT_ACTION = "pypa/gh-action-pip-audit@"
 VENV_SUBPATH = Path("python-audit-action") / "venv"
@@ -52,7 +57,9 @@ def _wheel_dir(tmp_path: Path) -> Path:
     return dist
 
 
-def test_venv_created_from_job_python(run_install_step, tmp_path):
+def test_venv_created_from_job_python(
+    run_install_step: InstallStepRunner, tmp_path: Path
+):
     """The job's python only creates the venv, cleared of earlier runs."""
     proc, log = run_install_step(_wheel_dir(tmp_path))
 
@@ -63,7 +70,9 @@ def test_venv_created_from_job_python(run_install_step, tmp_path):
     assert calls == [["-m", "venv", "--clear", str(venv)]], calls
 
 
-def test_every_install_runs_in_the_venv(run_install_step, tmp_path):
+def test_every_install_runs_in_the_venv(
+    run_install_step: InstallStepRunner, tmp_path: Path
+):
     """Wheels and tooling install through the venv's own interpreter."""
     dist = _wheel_dir(tmp_path)
     req = tmp_path / "requirements.txt"
@@ -81,7 +90,9 @@ def test_every_install_runs_in_the_venv(run_install_step, tmp_path):
     assert "requirements.txt" in installed, installs
 
 
-def test_venv_path_is_a_step_output(run_install_step, tmp_path):
+def test_venv_path_is_a_step_output(
+    run_install_step: InstallStepRunner, tmp_path: Path
+):
     """The step reports the venv so the audit steps can use it."""
     proc, _ = run_install_step(_wheel_dir(tmp_path))
 
@@ -91,7 +102,9 @@ def test_venv_path_is_a_step_output(run_install_step, tmp_path):
     assert output.splitlines() == [f"venv={venv}"], output
 
 
-def test_job_environment_left_alone(run_install_step, tmp_path):
+def test_job_environment_left_alone(
+    run_install_step: InstallStepRunner, tmp_path: Path
+):
     """Nothing is added to PATH or the environment of later steps."""
     proc, _ = run_install_step(_wheel_dir(tmp_path))
 
@@ -183,7 +196,7 @@ def _real_install(
     runner_temp = tmp_path / "runner-temp"
     runner_temp.mkdir()
     script = tmp_path / "install-step.sh"
-    script.write_text(install_step()["run"])
+    script.write_text(step_script(install_step()))
 
     env = dict(os.environ)
     env.pop("VIRTUAL_ENV", None)
@@ -211,7 +224,9 @@ def _real_install(
     return proc, runner_temp / VENV_SUBPATH
 
 
-def test_install_prefers_older_wheel_over_newer_sdist(real_install):
+def test_install_prefers_older_wheel_over_newer_sdist(
+    real_install: tuple[subprocess.CompletedProcess[str], Path],
+):
     """An older release with a wheel wins over a newer source-only one."""
     proc, venv = real_install
 
@@ -221,7 +236,9 @@ def test_install_prefers_older_wheel_over_newer_sdist(real_install):
     assert "dep-1.0.dist-info" in installed, sorted(installed)
 
 
-def test_installed_versions_logged(real_install):
+def test_installed_versions_logged(
+    real_install: tuple[subprocess.CompletedProcess[str], Path],
+):
     """The step prints the versions it installed."""
     proc, _ = real_install
 
@@ -231,7 +248,9 @@ def test_installed_versions_logged(real_install):
     assert "dep==1.0" in lines, proc.stdout
 
 
-def test_package_installs_prefer_binary(run_install_step, tmp_path):
+def test_package_installs_prefer_binary(
+    run_install_step: InstallStepRunner, tmp_path: Path
+):
     """Wheel and requirements.txt installs pass --prefer-binary."""
     (tmp_path / "requirements.txt").write_text("example==1.0\n")
 

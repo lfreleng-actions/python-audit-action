@@ -12,12 +12,39 @@ from __future__ import annotations
 import os
 import subprocess
 from pathlib import Path
+from typing import NotRequired, TypedDict, cast
 
 import pytest
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 INSTALL_STEP = "Install build products/dependencies"
+
+
+ActionStep = TypedDict(
+    "ActionStep",
+    {
+        "name": NotRequired[str],
+        "id": NotRequired[str],
+        "uses": NotRequired[str],
+        "run": NotRequired[str],
+        "env": NotRequired[dict[str, str | int | float | bool | None]],
+        "with": NotRequired[dict[str, object]],
+        "if": NotRequired[str],
+        "continue-on-error": NotRequired[bool],
+    },
+    total=False,
+)
+
+
+class ActionRuns(TypedDict):
+    steps: list[ActionStep]
+
+
+class ActionDefinition(TypedDict):
+    runs: ActionRuns
+    outputs: dict[str, dict[str, str]]
+
 
 # Records the program path, then each argument on its own line, so a
 # path containing a space can be told apart from two arguments. Asked
@@ -38,10 +65,56 @@ exit 0
 """
 
 
-def install_step() -> dict:
+def action_definition() -> ActionDefinition:
+    """Return action.yaml parsed to the fields the tests inspect."""
+    return cast(
+        ActionDefinition, yaml.safe_load((REPO_ROOT / "action.yaml").read_text())
+    )
+
+
+def step_script(step: ActionStep) -> str:
+    """Return a step's script, failing clearly when it has none."""
+    script = step.get("run")
+    if script is None:
+        raise AssertionError("step has no run script")
+    return script
+
+
+def step_env(step: ActionStep) -> dict[str, str | int | float | bool | None]:
+    """Return a step's environment, failing clearly when it has none."""
+    env = step.get("env")
+    if env is None:
+        raise AssertionError("step has no environment")
+    return env
+
+
+def step_inputs(step: ActionStep) -> dict[str, object]:
+    """Return a step's inputs, failing clearly when it has none."""
+    inputs = step.get("with")
+    if inputs is None:
+        raise AssertionError("step has no inputs")
+    return inputs
+
+
+def step_uses(step: ActionStep) -> str:
+    """Return a step's action reference, failing clearly when it has none."""
+    uses = step.get("uses")
+    if uses is None:
+        raise AssertionError("step has no action reference")
+    return uses
+
+
+def step_condition(step: ActionStep) -> str:
+    """Return a step's condition, failing clearly when it has none."""
+    condition = step.get("if")
+    if condition is None:
+        raise AssertionError("step has no condition")
+    return condition
+
+
+def install_step() -> ActionStep:
     """Return the install step, read from action.yaml."""
-    action = yaml.safe_load((REPO_ROOT / "action.yaml").read_text())
-    for step in action["runs"]["steps"]:
+    for step in action_definition()["runs"]["steps"]:
         if step.get("name") == INSTALL_STEP:
             return step
     raise AssertionError(f"step not found in action.yaml: {INSTALL_STEP}")
@@ -73,7 +146,7 @@ class InstallStepRunner:
             stub.write_text(STUB)
             stub.chmod(0o755)
         self.script = tmp_path / "install-step.sh"
-        self.script.write_text(install_step()["run"])
+        self.script.write_text(step_script(install_step()))
 
     def __call__(
         self, artefact_path: Path

@@ -16,11 +16,13 @@ tests cannot drift from the implementation.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 
-import yaml
+import conftest
+import pytest
+from conftest import ActionStep, action_definition, step_inputs
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
 CACHE_ACTION = "actions/cache@"
 DOWNLOAD_ACTION = "actions/download-artifact@"
 INSTALL_STEP = "Install build products/dependencies"
@@ -28,13 +30,12 @@ WHEEL_PATTERN = "format('{0}/*.whl', inputs.artefact_path)"
 REQUIREMENTS_PATTERN = "format('{0}/requirements.txt', inputs.path_prefix || '.')"
 
 
-def _steps() -> list[dict]:
+def _steps() -> list[ActionStep]:
     """Return the composite action's steps, read from action.yaml."""
-    action = yaml.safe_load((REPO_ROOT / "action.yaml").read_text())
-    return action["runs"]["steps"]
+    return action_definition()["runs"]["steps"]
 
 
-def _index(predicate) -> int:
+def _index(predicate: Callable[[ActionStep], bool]) -> int:
     """Return the index of the single step matching predicate."""
     matches = [i for i, s in enumerate(_steps()) if predicate(s)]
     assert len(matches) == 1, f"expected one matching step, got {matches}"
@@ -45,26 +46,38 @@ def _cache_index() -> int:
     return _index(lambda s: str(s.get("uses", "")).startswith(CACHE_ACTION))
 
 
-def _cache_step() -> dict:
+def _cache_step() -> ActionStep:
     return _steps()[_cache_index()]
 
 
 def test_cache_path_is_only_pip_cache():
     """Only ~/.cache/pip is cached; nothing the action never creates."""
-    path = str(_cache_step()["with"]["path"]).strip()
+    path = str(step_inputs(_cache_step())["path"]).strip()
     assert path == "~/.cache/pip", path
+
+
+def test_numeric_cache_path_reports_invalid_value(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A numeric YAML path reaches the assertion rather than failing to strip."""
+    (tmp_path / "action.yaml").write_text(
+        "runs:\n  steps:\n    - uses: actions/cache@v1\n      with:\n        path: 123\n"
+    )
+    monkeypatch.setattr(conftest, "REPO_ROOT", tmp_path)
+    with pytest.raises(AssertionError, match="123"):
+        test_cache_path_is_only_pip_cache()
 
 
 def test_cache_key_hashes_project_scoped_inputs():
     """The key hashes the wheels and the path_prefix requirements.txt."""
-    key = str(_cache_step()["with"]["key"])
+    key = str(step_inputs(_cache_step())["key"])
     assert WHEEL_PATTERN in key, key
     assert REQUIREMENTS_PATTERN in key, key
 
 
 def test_cache_key_has_no_workspace_wide_globs():
     """No '**/' glob: unrelated files in the workspace must not churn it."""
-    key = str(_cache_step()["with"]["key"])
+    key = str(step_inputs(_cache_step())["key"])
     assert "**/" not in key, key
 
 
