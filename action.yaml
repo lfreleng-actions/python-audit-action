@@ -185,7 +185,7 @@ runs:
       id: naming
       if: inputs.artefact_name == ''
       # yamllint disable-line rule:line-length
-      uses: lfreleng-actions/build-metadata-action@de6d8cd2a966edd384d689d0ab3718aae81e237f  # v0.13.6
+      uses: lfreleng-actions/build-metadata-action@d4f10cfd6ecc4ba033626089b474335fcfd5ba29  # v0.14.0
       with:
         path_prefix: "${{ inputs.path_prefix || '.' }}"
         project_type: 'python'
